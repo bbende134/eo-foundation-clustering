@@ -1,0 +1,56 @@
+[project]
+name = "ida-hw-remote"
+version = "0.1.0"
+description = "Remote GPU execution environment"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "diffusers==0.30.0",
+    "huggingface_hub>=0.24.0",
+    "ipywidgets>=8.1.7",
+    "jupyter>=1.1.1",
+    "matplotlib>=3.9.0",
+    "nbconvert>=7.16.6",
+    "opencv-contrib-python>=4.10.0.84,<4.12",
+    "opencv-python>=4.10.0.84,<4.12",
+    "plotly>=5.0.0",
+    "scikit-image>=0.22.0",
+    "torch>=2.4.0",
+    "torchvision>=0.19.0",
+    "tqdm>=4.67.1",
+    "transformers>=4.57.1",
+    "accelerate>=1.11.0",
+    "addict",
+    "easydict",
+    "einops",
+    "gradio_client",
+    "pdf2image",
+    "pillow>=10.0.0",
+    "pytesseract>=0.3.13",
+    "requests",
+    "tokenizers>=0.20.3",
+    "rasterio>=1.4.3",
+    "shapely>=2.1.2",
+    "pyproj>=3.7.2",
+    "pytest>=8.4.2",
+    "seaborn>=0.13.2",
+    "scikit-learn>=1.4.0",
+    "pymilvus>=2.6.3",
+    "geopandas>=1.1.1",
+    "scienceplots>=2.2.0",
+    "faiss-gpu-cu11>=1.9.0",
+]
+
+[tool.uv.sources]
+# On Windows or Linux, use the CUDA-118 index for torch
+torch = [
+  { index = "pytorch-cu118", marker = "platform_system == 'Windows' or platform_system == 'Linux'" }
+]
+torchvision = [
+  { index = "pytorch-cu118", marker = "platform_system == 'Windows' or platform_system == 'Linux'" }
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu118"
+url = "https://download.pytorch.org/whl/cu118"
+explicit = true

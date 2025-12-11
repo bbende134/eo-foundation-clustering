@@ -1,0 +1,88 @@
+local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+if not vim.loop.fs_stat(lazypath) then
+  vim.fn.system({"git", "clone", "--filter=blob:none", "https://github.com/folke/lazy.nvim.git", "--branch=stable", lazypath})
+end
+vim.opt.rtp:prepend(lazypath)
+
+require("lazy").setup({
+  -- COLORSCHEME: Tokyo Night (Adds the color!)
+  {
+    "folke/tokyonight.nvim",
+    lazy = false,
+    priority = 1000,
+    config = function()
+      vim.cmd([[colorscheme tokyonight]])
+    end,
+  },
+
+  -- Copilot
+  {
+    "zbirenbaum/copilot.lua",
+    cmd = "Copilot",
+    event = "InsertEnter",
+    config = function()
+      require("copilot").setup({
+        suggestion = { enabled = true, auto_trigger = true, keymap = { accept = "<Tab>" } },
+        panel = { enabled = false },
+      })
+    end,
+  },
+  
+  -- Linting
+  {
+    "mfussenegger/nvim-lint",
+    config = function()
+      require("lint").linters_by_ft = { python = {"ruff"}, typescript = {"eslint"}, typescriptreact = {"eslint"} }
+      require("lint").linters.ruff = { cmd = "/Users/barczabende/.tools/linters/bin/ruff", args = {"check", "--stdin-filename", "%file", "--force-exclude"}, stdin = true }
+      require("lint").linters.eslint = { cmd = "eslint", args = {"--stdin", "--stdin-filename", "%file", "--format", "json"}, stdin = true, parser = "json", ignore_exitcode = true }
+    end,
+  },
+
+  -- VimTeX
+  {
+    "lervag/vimtex",
+    lazy = false,
+    init = function()
+      vim.g.vimtex_view_method = "skim"
+    end
+  },
+
+  -- Treesitter (Syntax Highlighting Engine)
+  {
+    "nvim-treesitter/nvim-treesitter",
+    build = ":TSUpdate",
+    config = function()
+      require("nvim-treesitter.configs").setup({
+        ensure_installed = { "latex", "lua", "vim", "vimdoc" },
+        highlight = { enable = true },
+        indent = { enable = true },
+      })
+    end,
+  },
+
+  -- LSP Support (Added for ltex-ls)
+  {
+    "neovim/nvim-lspconfig",
+    dependencies = {
+      "williamboman/mason.nvim",
+      "williamboman/mason-lspconfig.nvim",
+    },
+    config = function()
+      require("mason").setup()
+      require("mason-lspconfig").setup({
+        ensure_installed = { "ltex" }, -- Ensure ltex-ls is installed
+      })
+
+      -- Configure ltex-ls
+      local lspconfig = require("lspconfig")
+      lspconfig.ltex.setup({
+        settings = {
+          ltex = {
+            language = "en-GB",
+          },
+        },
+        filetypes = { "bib", "gitcommit", "markdown", "org", "plaintex", "rst", "rnoweb", "tex", "pandoc" },
+      })
+    end,
+  },
+})

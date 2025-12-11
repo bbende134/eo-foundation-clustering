@@ -1,0 +1,143 @@
+#%%
+import pandas as pd
+import numpy as np
+from pymilvus import connections, Collection, utility
+from scipy.spatial.distance import cdist
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+# --- Constants ---
+MILVUS_HOST = "localhost"
+MILVUS_PORT = "19530"
+COLLECTION_NAME = "hungary_embeddings"
+CSV_PATH = "occurrences_20251123_182457.csv"
+YEAR_FILTER = 2024
+
+# Choose 2 Species to Compare
+SPECIES_1 = "Malus domestica"   # Apple
+SPECIES_2 = "Triticum aestivum"   # Wheat
+
+def connect_milvus():
+    connections.connect(alias="default", host=MILVUS_HOST, port=MILVUS_PORT)
+    return Collection(COLLECTION_NAME)
+
+def get_embeddings(species_name, df, milvus_points, collection):
+    """Fetches embeddings for a specific species."""
+    occ = df[df['scientificName'].str.contains(species_name, case=False, na=False)]
+    
+    if occ.empty:
+        return np.array([])
+
+    occ_coords = occ[["decimalLatitude", "decimalLongitude"]].values
+    milvus_coords = milvus_points[["lat", "lon"]].values
+    milvus_ids = milvus_points["id"].values
+    
+    # Euclidean match
+    dists = cdist(occ_coords, milvus_coords, metric='euclidean')
+    closest_ids = milvus_ids[np.argmin(dists, axis=1)]
+    unique_ids = list(set([int(i) for i in closest_ids]))
+    
+    if not unique_ids:
+        return np.array([])
+
+    res = collection.query(expr=f"id in {unique_ids}", output_fields=["id", "embedding"])
+    emb_map = {r["id"]: r["embedding"] for r in res}
+    return np.array([emb_map[mid] for mid in closest_ids if mid in emb_map])
+
+def find_most_discriminative_axis(emb1, emb2, name1, name2):
+    """
+    Finds the axis with the largest difference in mean values 
+    and plots the distribution.
+    """
+    # 1. Calculate Means
+    mean1 = np.mean(emb1, axis=0)
+    mean2 = np.mean(emb2, axis=0)
+    
+    # 2. Find the Axis with Max Difference
+    diffs = np.abs(mean1 - mean2)
+    top_axis_idx = np.argmax(diffs)
+    max_diff_val = diffs[top_axis_idx]
+    
+    print(f"\n--- Discriminative Analysis ---")
+    print(f"Top Differentiating Axis Index: {top_axis_idx}")
+    print(f"Magnitude of Difference: {max_diff_val:.4f}")
+    
+    # 3. Extract values for just that axis
+    # Shape becomes (N,) instead of (N, 128)
+    vals1 = emb1[:, top_axis_idx]
+    vals2 = emb2[:, top_axis_idx]
+    
+    # 4. Plot Distribution (KDE + Histogram)
+    plt.figure(figsize=(10, 6))
+    
+    sns.histplot(vals1, color="orange", label=name1, kde=True, stat="density", alpha=0.5, element="step")
+    sns.histplot(vals2, color="purple", label=name2, kde=True, stat="density", alpha=0.5, element="step")
+    
+    plt.title(f"Distribution of Values on Axis #{top_axis_idx}\n(Most Discriminative Feature)", fontsize=14)
+    plt.xlabel(f"Embedding Value (Axis {top_axis_idx})")
+    plt.ylabel("Density")
+    plt.legend()
+    plt.grid(True, linestyle='--', alpha=0.5)
+    
+    plt.tight_layout()
+    # plt.savefig(f"discriminative_axis_{name1.replace(' ', '_')}_vs_{name2.replace(' ', '_')}.png")
+    plt.show()
+
+#%%
+print("Loading data...")
+df = pd.read_csv(CSV_PATH)
+df = df.dropna(subset=["decimalLatitude", "decimalLongitude"])
+df = df[(df["decimalLatitude"] != 0) & (df["decimalLongitude"] != 0)]
+
+collection = connect_milvus()
+collection.load()
+
+# Get Grid Points
+res = collection.query(expr=f"year == {YEAR_FILTER}", output_fields=["id", "lat", "lon"])
+milvus_points = pd.DataFrame(res)
+
+# Get Embeddings
+print(f"Fetching embeddings for {SPECIES_1}...")
+emb1 = get_embeddings(SPECIES_1, df, milvus_points, collection)
+
+print(f"Fetching embeddings for {SPECIES_2}...")
+emb2 = get_embeddings(SPECIES_2, df, milvus_points, collection)
+
+if len(emb1) > 0 and len(emb2) > 0:
+    # 1. Find Top 10 Axes by Mean Difference
+    mean1 = np.mean(emb1, axis=0)
+    mean2 = np.mean(emb2, axis=0)
+    diffs = np.abs(mean1 - mean2)
+    
+    # Get indices of the 10 largest differences
+    top_10_indices = np.argsort(diffs)[-10:][::-1]
+    
+    print(f"Top 10 Discriminative Axes: {top_10_indices}")
+    
+    # 2. Prepare Data for Boxplot
+    plot_data = []
+    for axis_idx in top_10_indices:
+        # Species 1 values for this axis
+        for val in emb1[:, axis_idx]:
+            plot_data.append({"Species": SPECIES_1, "Axis": f"Ax {axis_idx}", "Value": val})
+        # Species 2 values for this axis
+        for val in emb2[:, axis_idx]:
+            plot_data.append({"Species": SPECIES_2, "Axis": f"Ax {axis_idx}", "Value": val})
+            
+    df_plot = pd.DataFrame(plot_data)
+    
+    # 3. Plot
+    plt.figure(figsize=(14, 8))
+    sns.boxplot(data=df_plot, x="Axis", y="Value", hue="Species", palette=["orange", "purple"])
+    plt.title(f"Top 10 Most Discriminative Embedding Dimensions\n{SPECIES_1} vs {SPECIES_2}")
+    plt.xlabel("Embedding Dimension Index")
+    plt.ylabel("Embedding Value")
+    plt.grid(True, linestyle='--', alpha=0.3)
+    plt.legend(loc='upper right')
+    plt.tight_layout()
+    plt.show()
+
+else:
+    print("Insufficient data.")
+
+# %%
